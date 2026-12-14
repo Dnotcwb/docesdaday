@@ -406,3 +406,4 @@ body.locked { overflow: hidden; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
 }
+.loading { grid-column: 1 / -1; text-align: center; color: var(--muted); font-weight: 700; padding: 3rem 0; }

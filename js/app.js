@@ -7,7 +7,8 @@
   const STORAGE_KEY = 'docesdaday:cart:v1';
 
   /* ---------- Produtos ---------- */
-  const PRODUCTS = [
+  /* Lista reserva: usada só se o banco de dados não responder */
+  const FALLBACK_PRODUCTS = [
     {
       id: 'brownie-tradicional',
       name: 'Brownie Tradicional',
@@ -108,7 +109,34 @@
     }
   ];
 
-  const CATEGORIES = ['Todos', ...new Set(PRODUCTS.map(p => p.category))];
+  let PRODUCTS = FALLBACK_PRODUCTS;
+  let CATEGORIES = [];
+  const setCategories = () => { CATEGORIES = ['Todos', ...new Set(PRODUCTS.map(p => p.category))]; };
+  setCategories();
+
+  /* ---------- Banco de dados (Supabase) ---------- */
+  const SUPABASE_URL = 'https://anyflughdgatmiqtwdph.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_dJUcDmQ0cpcHqAQRC38NnQ_0ekU3yPc';
+
+  async function loadProducts() {
+    const url = `${SUPABASE_URL}/rest/v1/products?select=*&active=eq.true&order=sort_order.asc,created_at.asc`;
+    const res = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const rows = await res.json();
+    if (!Array.isArray(rows) || !rows.length) throw new Error('sem produtos');
+    return rows.map(r => ({
+      id: r.id,
+      name: r.name,
+      category: r.category || 'Outros',
+      price: Number(r.price),
+      size: r.size || '',
+      img: r.image_url || 'img/logo.jpg',
+      desc: r.description || '',
+      options: (Array.isArray(r.options) ? r.options : [])
+        .filter(o => o && o.label && Array.isArray(o.choices) && o.choices.length)
+        .map((o, i) => ({ id: 'opt' + i, label: o.label, choices: o.choices }))
+    }));
+  }
 
   /* ---------- Utilidades ---------- */
   const $ = (s, el = document) => el.querySelector(s);
@@ -136,7 +164,6 @@
   /* ---------- Estado da sacola ---------- */
   let cart = [];
   try { cart = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { cart = []; }
-  cart = cart.filter(i => PRODUCTS.some(p => p.id === i.productId));
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cart)); } catch {} };
   const cartCount = () => cart.reduce((s, i) => s + i.qty, 0);
   const cartTotal = () => cart.reduce((s, i) => s + i.qty * i.unitPrice, 0);
@@ -158,7 +185,7 @@
   function renderGrid() {
     const list = PRODUCTS.filter(p => activeCat === 'Todos' || p.category === activeCat);
     $('#productGrid').innerHTML = list.map((p, i) => {
-      const hasVariants = (p.options || []).some(o => o.choices.some(c => typeof c === 'object'));
+      const hasVariants = (p.options || []).some(o => o.choices.some(c => typeof c === 'object' && c.price));
       return `
       <article class="card" tabindex="0" data-id="${p.id}" style="animation-delay:${i * 50}ms" aria-label="${esc(p.name)}">
         <div class="card__media">
@@ -470,9 +497,23 @@
   $('#year').textContent = new Date().getFullYear();
   window.addEventListener('scroll', () => $('#topbar').classList.toggle('is-scrolled', window.scrollY > 10), { passive: true });
 
-  renderFilters();
-  renderGrid();
+  function applyProducts(list) {
+    PRODUCTS = list;
+    setCategories();
+    if (!CATEGORIES.includes(activeCat)) activeCat = 'Todos';
+    cart = cart.filter(i => PRODUCTS.some(p => p.id === i.productId));
+    save();
+    renderFilters();
+    renderGrid();
+    renderCart();
+    $('#heroCount').textContent = PRODUCTS.length;
+  }
+
+  $('#productGrid').innerHTML = '<p class="loading">Carregando delícias…</p>';
   renderQuickDates();
   updateDateHint();
   renderCart();
+  loadProducts()
+    .then(applyProducts)
+    .catch(err => { console.warn('Usando cardápio reserva:', err); applyProducts(FALLBACK_PRODUCTS); });
 })();
